@@ -47,7 +47,12 @@ fn refused(fault: Fault, error: Error) -> Refusal {
 
 pub fn open(programs: &Path, copies: &dyn Fn()) -> std::result::Result<Option<Portable>, Refusal> {
     door::resident::portable(programs)
-        .map(|folder| open_in(&folder, former().as_deref(), copies))
+        .map(|folder| {
+            fs::create_dir_all(&folder)
+                .map_err(Error::io(&folder))
+                .map_err(|error| refused(Fault::NotWritable, error))?;
+            open_in(&folder, former().as_deref(), copies)
+        })
         .transpose()
 }
 

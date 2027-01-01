@@ -25,7 +25,7 @@ pub const FOLDER: &str = "portable";
 
 /// None where the app keeps its data in the system's directories.
 pub fn portable(programs: &Path) -> Option<PathBuf> {
-    Some(programs.join(FOLDER)).filter(|folder| cfg!(windows) && folder.is_dir())
+    cfg!(windows).then(|| programs.join(FOLDER))
 }
 
 /// From when a host is to quit until it has ended.
