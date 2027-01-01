@@ -1,0 +1,83 @@
+diff --git a/lib/common/constant.dart b/lib/common/constant.dart
+index 3b2ec8a..2e50857 100644
+--- a/lib/common/constant.dart
++++ b/lib/common/constant.dart
+@@ -146,7 +146,7 @@ const systemDnsRecordKey = 'system_dns_record';
+ const bootRecordKey = 'boot_record';
+ const sharedStateKey = 'sharedState';
+ const hostCredentialKey = 'host_credential';
+-const repository = 'concord-net/FlClash';
++const repository = 'Steve16234/FlClash';
+ const maxMobileWidth = 600;
+ const maxLaptopWidth = 840;
+ const defaultTestUrl = 'https://www.gstatic.com/generate_204';
+diff --git a/lib/common/path.dart b/lib/common/path.dart
+index e90e39c..8f2d2f7 100644
+--- a/lib/common/path.dart
++++ b/lib/common/path.dart
+@@ -45,7 +45,24 @@ class AppPath {
+     await Future.wait([_dataDir.value, _downloadDir.value, _tempDir.value]);
+   }
+ 
++  Future<String> providerEntry(String file) async {
++    if (!Platform.isWindows) return file;
++    final home = await homeDirPath;
++    if (!isWithin(home, file)) {
++      throw FileSystemException('Provider outside portable data', file);
++    }
++    return relative(file, from: home).replaceAll('\\', '/');
++  }
++
+   void _bind() {
++    if (Platform.isWindows) {
++      Future<Directory> folder(String name) =>
++          Directory(join(executableDirPath, 'portable', name))
++              .create(recursive: true);
++      supportDirectory = () => folder('user');
++      temporaryDirectory = () => folder('temp');
++      cacheDirectory = () => folder('cache');
++    }
+     _dataDir = ResolveOnce(supportDirectory);
+     _downloadDir = ResolveOnce(downloadDirectory);
+     _tempDir = ResolveOnce(temporaryDirectory);
+diff --git a/lib/common/recipe.dart b/lib/common/recipe.dart
+index c96551a..06ecee2 100644
+--- a/lib/common/recipe.dart
++++ b/lib/common/recipe.dart
+@@ -149,7 +149,9 @@ Future<Recipe> sourceRecipeOf({
+     script: script == null || await readTextFileTask(script) == ''
+         ? null
+         : script,
+-    providers: await appPath.getProfileProvidersPath(profileId),
++    providers: await appPath.providerEntry(
++      await appPath.getProfileProvidersPath(profileId),
++    ),
+   );
+ }
+ 
+diff --git a/lib/providers/actions/setup_profile.dart b/lib/providers/actions/setup_profile.dart
+index 819f5dc..c67ac9f 100644
+--- a/lib/providers/actions/setup_profile.dart
++++ b/lib/providers/actions/setup_profile.dart
+@@ -143,7 +143,9 @@ class SetupProfileBuilder {
+       }
+       proxies[entry.key] = {
+         'type': 'file',
+-        'path': await appPath.getProfilePath(entry.value.toString()),
++        'path': await appPath.providerEntry(
++          await appPath.getProfilePath(entry.value.toString()),
++        ),
+         ...?options[entry.key]?.definition,
+       };
+     }
+@@ -156,7 +158,9 @@ class SetupProfileBuilder {
+         continue;
+       }
+       final prepared = await clashProvidersAction.prepare(provider);
+-      ruleProviders[prepared.label] = prepared.definition(await prepared.path);
++      ruleProviders[prepared.label] = prepared.definition(
++        await appPath.providerEntry(await prepared.path),
++      );
+     }
+     return (proxies: proxies, rules: ruleProviders);
+   }

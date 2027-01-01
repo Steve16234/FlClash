@@ -1,0 +1,131 @@
+diff --git a/lib/common/constant.dart b/lib/common/constant.dart
+index c06cc08..a6a1f8c 100644
+--- a/lib/common/constant.dart
++++ b/lib/common/constant.dart
+@@ -77,7 +77,7 @@ const mitmModuleUserAgents = {
+ 
+ const localhost = '127.0.0.1';
+ const bootRecordKey = 'boot_record';
+-const repository = 'concord-net/FlClash';
++const repository = 'Steve16234/FlClash';
+ const maxMobileWidth = 600;
+ const maxLaptopWidth = 840;
+ const defaultTestUrl = 'https://www.gstatic.com/generate_204';
+diff --git a/services/door/src/resident/mod.rs b/services/door/src/resident/mod.rs
+index 0706e4d..75d7331 100644
+--- a/services/door/src/resident/mod.rs
++++ b/services/door/src/resident/mod.rs
+@@ -25,7 +25,7 @@ pub const FOLDER: &str = "portable";
+ 
+ /// None where the app keeps its data in the system's directories.
+ pub fn portable(programs: &Path) -> Option<PathBuf> {
+-    Some(programs.join(FOLDER)).filter(|folder| cfg!(windows) && folder.is_dir())
++    cfg!(windows).then(|| programs.join(FOLDER))
+ }
+ 
+ /// From when a host is to quit until it has ended.
+diff --git a/services/host/src/desktop/portable/mod.rs b/services/host/src/desktop/portable/mod.rs
+index 57548a8..48c1a09 100644
+--- a/services/host/src/desktop/portable/mod.rs
++++ b/services/host/src/desktop/portable/mod.rs
+@@ -47,7 +47,12 @@ fn refused(fault: Fault, error: Error) -> Refusal {
+ 
+ pub fn open(programs: &Path, copies: &dyn Fn()) -> std::result::Result<Option<Portable>, Refusal> {
+     door::resident::portable(programs)
+-        .map(|folder| open_in(&folder, former().as_deref(), copies))
++        .map(|folder| {
++            fs::create_dir_all(&folder)
++                .map_err(Error::io(&folder))
++                .map_err(|error| refused(Fault::NotWritable, error))?;
++            open_in(&folder, former().as_deref(), copies)
++        })
+         .transpose()
+ }
+ 
+diff --git a/services/host/src/engine/app_update/release.rs b/services/host/src/engine/app_update/release.rs
+index b8508a7..680f40c 100644
+--- a/services/host/src/engine/app_update/release.rs
++++ b/services/host/src/engine/app_update/release.rs
+@@ -17,7 +17,7 @@ use url::Url;
+ 
+ use crate::net::{Net, Reply, Request, Timeout};
+ 
+-const REPOSITORY: &str = "concord-net/FlClash";
++const REPOSITORY: &str = "Steve16234/FlClash";
+ const PER_PAGE: usize = 100;
+ const PAGES: usize = 5;
+ const WITHIN: Duration = Duration::from_secs(30);
+diff --git a/services/host/src/recipe/mod.rs b/services/host/src/recipe/mod.rs
+index 87b7762..3e647f1 100644
+--- a/services/host/src/recipe/mod.rs
++++ b/services/host/src/recipe/mod.rs
+@@ -529,7 +529,7 @@ impl Setup {
+                 compose.insert("script".into(), path(home, &entry));
+             }
+         }
+-        let providers = path(home, &format!("{PROVIDERS}/{profile}"));
++        let providers = source::provider_path(home, &format!("{PROVIDERS}/{profile}"));
+         compose.insert("providers".into(), providers);
+         Ok(compose)
+     }
+diff --git a/services/host/src/recipe/source.rs b/services/host/src/recipe/source.rs
+index 8b65cc0..e64e830 100644
+--- a/services/host/src/recipe/source.rs
++++ b/services/host/src/recipe/source.rs
+@@ -119,7 +119,7 @@ impl Custom {
+             let [config, _] = profile_entries(id.as_i64().expect("an id is an integer"));
+             let mut provider = Map::from_iter([
+                 ("type".to_owned(), "file".into()),
+-                ("path".to_owned(), path(home, &config)),
++                ("path".to_owned(), provider_path(home, &config)),
+             ]);
+             provider.extend(definition);
+             let name = match renamed.of(name) {
+@@ -270,13 +270,22 @@ pub(super) fn path(home: &Path, entry: &str) -> Json {
+     resolve(home, entry).display().to_string().into()
+ }
+ 
++/// The Core resolves provider entries under its home, even after a drive change.
++pub(super) fn provider_path(home: &Path, entry: &str) -> Json {
++    if cfg!(windows) {
++        entry.into()
++    } else {
++        path(home, entry)
++    }
++}
++
+ /// The Core retries a failed download only where there is an interval, which
+ /// is also the longest it waits.
+ fn rule_set(home: &Path, kind: HostKind, set: &Json) -> Json {
+     const DAY: u32 = 24 * 60 * 60;
+     let url = text(set, "url");
+     let entry = rule_set_entry(id(set), url);
+-    let path = path(home, &entry);
++    let path = provider_path(home, &entry);
+     let is_absent = !url.is_empty() && !resolve(home, &entry).exists();
+     if is_absent && kind.leaves_rule_sets_to_core() {
+         return json!({"type": "http", "url": url, "path": path, "interval": DAY});
+diff --git a/windows/packaging/zip/README.txt b/windows/packaging/zip/README.txt
+index 3ff6119..31a62b5 100644
+--- a/windows/packaging/zip/README.txt
++++ b/windows/packaging/zip/README.txt
+@@ -5,8 +5,7 @@ to another place or another computer.
+   account. The original stays where it is.
+ - To update, exit FlClash and unzip the new version over this one. Your data is
+   not in the zip, so it stays.
+-- To keep the data in the Windows account instead, exit FlClash and delete the
+-  "portable" folder. An update brings the folder back, so delete it again then.
++- This build always uses portable storage. Deleting portable loses your data.
+ - On a drive without file permissions, such as an exFAT USB drive, everyone who
+   can read the drive can read your subscriptions, passwords and certificate
+   keys. TUN works there only when FlClash is run as administrator.
+@@ -18,8 +17,7 @@ FlClash 的数据保存在这个文件夹里，整个 FlClash 文件夹可以移
+ 
+ - 首次启动会复制当前 Windows 账号里原有的 FlClash 数据，原数据保留不动。
+ - 更新：退出 FlClash，把新版本解压覆盖。压缩包里没有你的数据，所以数据会保留。
+-- 想改回把数据存在 Windows 账号里：退出 FlClash，删除 portable 文件夹。更新会再次
+-  带来这个文件夹，届时需要再删一次。
++- 此版本强制便携存储。删除 portable 会丢失数据，重新启动只会重建目录。
+ - 在没有文件权限的磁盘上（例如 exFAT 格式的 U 盘），能读取该磁盘的人都能看到你的
+   订阅、密码和证书私钥。在这种磁盘上，只有以管理员身份运行时才能使用虚拟网卡。
+ - 开机启动、系统代理和虚拟网卡用的 Helper 仍会写入 Windows 系统。
