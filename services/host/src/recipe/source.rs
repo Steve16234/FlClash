@@ -119,7 +119,7 @@ impl Custom {
             let [config, _] = profile_entries(id.as_i64().expect("an id is an integer"));
             let mut provider = Map::from_iter([
                 ("type".to_owned(), "file".into()),
-                ("path".to_owned(), path(home, &config)),
+                ("path".to_owned(), provider_path(home, &config)),
             ]);
             provider.extend(definition);
             let name = match renamed.of(name) {
@@ -270,13 +270,22 @@ pub(super) fn path(home: &Path, entry: &str) -> Json {
     resolve(home, entry).display().to_string().into()
 }
 
+/// The Core resolves provider entries under its home, even after a drive change.
+pub(super) fn provider_path(home: &Path, entry: &str) -> Json {
+    if cfg!(windows) {
+        entry.into()
+    } else {
+        path(home, entry)
+    }
+}
+
 /// The Core retries a failed download only where there is an interval, which
 /// is also the longest it waits.
 fn rule_set(home: &Path, kind: HostKind, set: &Json) -> Json {
     const DAY: u32 = 24 * 60 * 60;
     let url = text(set, "url");
     let entry = rule_set_entry(id(set), url);
-    let path = path(home, &entry);
+    let path = provider_path(home, &entry);
     let is_absent = !url.is_empty() && !resolve(home, &entry).exists();
     if is_absent && kind.leaves_rule_sets_to_core() {
         return json!({"type": "http", "url": url, "path": path, "interval": DAY});

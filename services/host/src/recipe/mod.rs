@@ -529,7 +529,7 @@ impl Setup {
                 compose.insert("script".into(), path(home, &entry));
             }
         }
-        let providers = path(home, &format!("{PROVIDERS}/{profile}"));
+        let providers = source::provider_path(home, &format!("{PROVIDERS}/{profile}"));
         compose.insert("providers".into(), providers);
         Ok(compose)
     }
