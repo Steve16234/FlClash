@@ -1,0 +1,48 @@
+name: Sync upstream
+on:
+  schedule:
+    - cron: '7 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/sync-upstream.yml']
+permissions:
+  contents: write
+concurrency: sync-upstream
+jobs:
+  sync:
+    if: github.repository == 'Steve16234/FlClash' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fast-forward upstream and integrate into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch --no-tags https://github.com/concord-net/FlClash.git refs/heads/main
+          tip=$(git rev-parse FETCH_HEAD)
+          echo "Official main: $tip"
+          if git show-ref --verify --quiet refs/remotes/origin/upstream; then
+            git merge-base --is-ancestor origin/upstream "$tip" || {
+              echo "::error::Official history diverged from upstream. Refusing to overwrite it."
+              exit 1
+            }
+          fi
+          git config credential.https://github.com.helper '!gh auth git-credential'
+          git push origin "$tip:refs/heads/upstream"
+          if git merge-base --is-ancestor "$tip" HEAD; then
+            echo "main already includes $tip"
+            exit 0
+          fi
+          git merge --ff --no-edit "$tip"
+          git diff --exit-code origin/main HEAD -- .github/portable .github/workflows/portable.yml .github/workflows/sync-upstream.yml
+          grep -F "Steve16234/FlClash" lib/common/constant.dart
+          grep -F "Steve16234/FlClash" services/host/src/engine/app_update/release.rs
+          git push origin HEAD:refs/heads/main
