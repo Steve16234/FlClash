@@ -1,0 +1,112 @@
+name: Portable
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/portable/**', '.github/workflows/portable.yml']
+permissions:
+  contents: read
+concurrency: portable-stable
+jobs:
+  check:
+    if: github.repository == 'Steve16234/FlClash'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          upstream=concord-net/FlClash
+          tag=$(gh api repos/$upstream/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          released=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .tag_name')
+          if grep -Fxq "$tag" <<< "$released"; then echo "Already published $tag"; exit 0; fi
+          sha=$(gh api "repos/$upstream/commits/$tag" --jq .sha)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+  build:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: windows-2022
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/portable
+      - uses: actions/checkout@v4
+        with:
+          repository: concord-net/FlClash
+          ref: ${{ needs.check.outputs.sha }}
+          path: src
+          submodules: recursive
+          persist-credentials: false
+      - id: patch
+        working-directory: src
+        run: |
+          set -euo pipefail
+          layout=dart
+          if test -f services/host/src/engine/app_update/release.rs; then layout=host; fi
+          git apply --ignore-space-change "../.github/portable/$layout.patch"
+          git diff --check
+          grep -F "$GITHUB_REPOSITORY" lib/common/constant.dart
+          git diff --binary > ../portable.patch
+          sdk=$(awk '/^  FLUTTER_VERSION:/ {print $2}' .github/workflows/build.yaml | tr -d "'\r")
+          [[ "$sdk" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
+          choco install nasm -y --no-progress
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.patch.outputs.sdk }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - working-directory: src
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart tool/package.dart windows --targets zip --env stable --tag "$TAG" -v
+          mkdir ../out
+          cp "dist/FlClash-${TAG#v}-windows-amd64-portable.zip" ../portable.patch ../out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          path: out/
+          if-no-files-found: error
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          SHA: ${{ needs.check.outputs.sha }}
+        run: |
+          set -euo pipefail
+          prefix="FlClash-${TAG#v}"
+          zip="$prefix-windows-amd64-portable.zip"
+          unzip -tq "$zip"
+          sha256sum "$zip" portable.patch > "$prefix-SHA256SUMS"
+          gh release create "$TAG" "$zip" portable.patch "$prefix-SHA256SUMS" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG Windows x64 Portable" \
+            --notes "Unofficial portable build. Source: https://github.com/concord-net/FlClash/tree/$SHA plus attached portable.patch. Extract over the existing folder after exiting FlClash. Keep portable/."
