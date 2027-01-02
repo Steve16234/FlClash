@@ -86,7 +86,7 @@ jobs:
         run: |
           # The changelog is derived from the official tags. Fork tags identify our builds.
           if [[ "$GITHUB_REPOSITORY" == Steve16234/FlClash ]]; then
-            git fetch --no-tags https://github.com/concord-net/FlClash.git '+refs/tags/v*:refs/tags/v*'
+            git fetch --no-recurse-submodules --no-tags https://github.com/concord-net/FlClash.git '+refs/tags/v*:refs/tags/v*'
           fi
           make changelog-verify
 
