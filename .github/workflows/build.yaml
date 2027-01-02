@@ -83,7 +83,12 @@ jobs:
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
         env:
           CARGO_FLCLASH_SKIP_CORE: 1
-        run: make changelog-verify
+        run: |
+          # The changelog is derived from the official tags. Fork tags identify our builds.
+          if [[ "$GITHUB_REPOSITORY" == Steve16234/FlClash ]]; then
+            git fetch --no-tags https://github.com/concord-net/FlClash.git '+refs/tags/v*:refs/tags/v*'
+          fi
+          make changelog-verify
 
       - name: Run tests and check coverage
         env:
