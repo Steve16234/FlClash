@@ -1,6 +1,6 @@
 # FlClash Windows 强制便携版源码
 
-基于上游 7fe521a，已包含 concord 和 prism_ui 源码。请在 Windows 按 README_zh_CN.md 的“从源码构建”准备工具，跳过克隆步骤，在项目根目录执行：
+本修改版提供 Windows 强制便携模式，已包含 concord 和 prism_ui 源码。请在 Windows 按 README_zh_CN.md 的“从源码构建”准备工具，跳过克隆步骤，在项目根目录执行：
 
     flutter pub get
     dart run tool/package.dart windows
